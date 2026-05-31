@@ -1,0 +1,83 @@
+-- Silent Aim for Breaking Point 2
+-- Simple version: Redirects knife throws to nearest enemy
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+getgenv().SilentAimEnabled = true
+getgenv().SilentAimFOV = 150  -- Adjust FOV circle size
+getgenv().TargetPart = "HumanoidRootPart"  -- or "Head" for headshots
+
+-- Simple FOV Circle (visual)
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Thickness = 2
+FOVCircle.NumSides = 64
+FOVCircle.Radius = getgenv().SilentAimFOV
+FOVCircle.Filled = false
+FOVCircle.Transparency = 0.8
+FOVCircle.Color = Color3.fromRGB(255, 0, 0)
+FOVCircle.Visible = true
+
+local function getClosestPlayer()
+    local closest = nil
+    local shortestDistance = math.huge
+    
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player \~= LocalPlayer and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            local rootPart = player.Character:FindFirstChild(getgenv().TargetPart)
+            if rootPart then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(rootPart.Position)
+                if onScreen then
+                    local distance = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude
+                    if distance < shortestDistance and distance < getgenv().SilentAimFOV then
+                        shortestDistance = distance
+                        closest = player
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- Hook knife throw (common method in BP games)
+local mt = getrawmetatable(game)
+local oldNamecall = mt.__namecall
+setreadonly(mt, false)
+
+mt.__namecall = newcclosure(function(self, ...)
+    local args = {...}
+    local method = getnamecallmethod()
+    
+    if method == "FireServer" and SilentAimEnabled then
+        local closest = getClosestPlayer()
+        if closest and closest.Character and closest.Character:FindFirstChild(getgenv().TargetPart) then
+            -- Try to redirect common knife remote args
+            if typeof(args[1]) == "Vector3" or (args[2] and typeof(args[2]) == "Vector3") then
+                local targetPos = closest.Character[getgenv().TargetPart].Position
+                -- Add slight prediction
+                local velocity = closest.Character.HumanoidRootPart.Velocity * 0.1
+                if args[1] and typeof(args[1]) == "Vector3" then
+                    args[1] = targetPos + velocity
+                elseif args[2] and typeof(args[2]) == "Vector3" then
+                    args[2] = targetPos + velocity
+                end
+            end
+        end
+    end
+    
+    return oldNamecall(self, unpack(args))
+end)
+
+setreadonly(mt, true)
+
+-- Update FOV circle
+RunService.RenderStepped:Connect(function()
+    FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+end)
+
+print("Silent Aim loaded for Breaking Point 2! Toggle with getgenv().SilentAimEnabled = false")
